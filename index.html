@@ -15,7 +15,7 @@
   </header>
 
   <main class="qrq-main qrq-main--wide">
-    <!-- Karta 1: Základné údaje questu -->
+    <!-- Karta 1: Základné údaje questu a export -->
     <section id="obsah" class="qrq-card" aria-live="polite">
       <h2>Základné údaje questu</h2>
       <form id="quest-form">
@@ -34,6 +34,8 @@
           <option value="linear">linear</option>
         </select>
 
+        <div id="validation-errors" class="validation-errors" role="alert" hidden></div>
+
         <div class="editor-actions">
           <button type="button" id="btn-load-sample" class="qrq-btn qrq-btn--ghost">Načítať ukážku</button>
           <button type="submit" class="qrq-btn">Stiahnuť quest.json</button>
@@ -41,7 +43,7 @@
       </form>
     </section>
 
-    <!-- Karta 2: Formulár pre pridanie / úpravu stanovišťa -->
+    <!-- Karta 2: Formulár pre pridanie / úpravu stanovišťa a jeho úlohy -->
     <section class="qrq-card">
       <h2 id="station-form-title">Stanovište</h2>
       <form id="station-form">
@@ -74,6 +76,38 @@
           <div class="editor-col">
             <label class="qrq-label" for="station-points">Body</label>
             <input type="number" id="station-points" class="qrq-input" value="10" required>
+          </div>
+        </div>
+
+        <hr class="editor-divider">
+        <h3>Úloha stanovišťa</h3>
+
+        <label class="qrq-label" for="task-type">Typ úlohy</label>
+        <select id="task-type" class="qrq-input">
+          <option value="text">text (textová odpoveď)</option>
+          <option value="choice">choice (výber z možností)</option>
+          <option value="number">number (číselná odpoveď)</option>
+        </select>
+
+        <label class="qrq-label" for="task-question">Otázka</label>
+        <textarea id="task-question" class="qrq-input" rows="2" placeholder="Zadaj otázku pre hráča..."></textarea>
+
+        <div id="task-options-group" hidden>
+          <label class="qrq-label" for="task-options">Možnosti pri výbere (každá na nový riadok)</label>
+          <textarea id="task-options" class="qrq-input" rows="3" placeholder="Možnosť A&#10;Možnosť B&#10;Možnosť C"></textarea>
+        </div>
+
+        <label class="qrq-label" for="task-correct-answers">Správne odpovede (oddelené čiarkou alebo novým riadkom)</label>
+        <input type="text" id="task-correct-answers" class="qrq-input" placeholder="napr. 42 alebo odpoveď 1, odpoveď 2">
+
+        <div class="editor-row">
+          <div class="editor-col editor-col--grow">
+            <label class="qrq-label" for="task-hint">Nápoveda</label>
+            <input type="text" id="task-hint" class="qrq-input" placeholder="Voliteľná nápoveda pre hráča">
+          </div>
+          <div class="editor-col">
+            <label class="qrq-label" for="task-hint-cost">Cena nápovedy</label>
+            <input type="number" id="task-hint-cost" class="qrq-input" min="0" step="1" value="0">
           </div>
         </div>
 
