@@ -63,63 +63,105 @@ function parseListInput(rawValue) {
     .filter(Boolean);
 }
 
-// Normalizácia objektu úlohy, aby mal vždy jednotný tvar
-function normalizeTask(rawTask = {}, fallbackHint = '') {
+// Normalizácia objektu nápovedy podľa FORMAT.md: { text, cost }
+function normalizeHint(rawHint, rawTask = {}) {
+  if (rawHint && typeof rawHint === 'object' && !Array.isArray(rawHint)) {
+    const text = rawHint.text !== undefined && rawHint.text !== null
+      ? String(rawHint.text).trim()
+      : '';
+    const rawCost = rawHint.cost !== undefined && rawHint.cost !== ''
+      ? Number(rawHint.cost)
+      : (rawTask.hintCost !== undefined && rawTask.hintCost !== '' ? Number(rawTask.hintCost) : 0);
+    return {
+      text,
+      cost: Number.isFinite(rawCost) ? rawCost : NaN
+    };
+  }
+
+  const fallbackText = rawHint !== undefined && rawHint !== null && String(rawHint).trim() !== ''
+    ? String(rawHint).trim()
+    : (rawTask.hint !== undefined && rawTask.hint !== null ? String(rawTask.hint).trim() : '');
+
+  const rawCost = rawTask.hintCost !== undefined && rawTask.hintCost !== ''
+    ? Number(rawTask.hintCost)
+    : 0;
+
+  return {
+    text: fallbackText,
+    cost: Number.isFinite(rawCost) ? rawCost : NaN
+  };
+}
+
+// Normalizácia objektu úlohy podľa FORMAT.md: { type, question, choices?, answers }
+function normalizeTask(rawTask = {}) {
   const type = ['text', 'choice', 'number'].includes(rawTask.type) ? rawTask.type : 'text';
   const question = rawTask.question ? String(rawTask.question).trim() : '';
-  const options = Array.isArray(rawTask.options)
-    ? rawTask.options.map(o => String(o).trim()).filter(Boolean)
-    : [];
-  const correctAnswers = Array.isArray(rawTask.correctAnswers)
-    ? rawTask.correctAnswers.map(a => String(a).trim()).filter(Boolean)
-    : (rawTask.correctAnswer !== undefined && rawTask.correctAnswer !== null && String(rawTask.correctAnswer).trim() !== ''
-        ? [String(rawTask.correctAnswer).trim()]
-        : []);
-  const hint = rawTask.hint !== undefined && rawTask.hint !== null
-    ? String(rawTask.hint).trim()
-    : (fallbackHint ? String(fallbackHint).trim() : '');
 
-  const rawCost = rawTask.hintCost !== undefined && rawTask.hintCost !== '' ? Number(rawTask.hintCost) : 0;
-  const hintCost = Number.isFinite(rawCost) ? rawCost : NaN;
+  const rawChoices = Array.isArray(rawTask.choices)
+    ? rawTask.choices
+    : (Array.isArray(rawTask.options) ? rawTask.options : []);
+  const choices = rawChoices.map(o => String(o).trim()).filter(Boolean);
 
-  return {
+  const rawAnswers = Array.isArray(rawTask.answers)
+    ? rawTask.answers
+    : (Array.isArray(rawTask.correctAnswers)
+        ? rawTask.correctAnswers
+        : (rawTask.correctAnswer !== undefined && rawTask.correctAnswer !== null && String(rawTask.correctAnswer).trim() !== ''
+            ? [String(rawTask.correctAnswer).trim()]
+            : []));
+  const answers = rawAnswers.map(a => String(a).trim()).filter(Boolean);
+
+  const normalized = {
     type,
     question,
-    options,
-    correctAnswers,
-    hint,
-    hintCost
+    answers
   };
+
+  if (type === 'choice') {
+    normalized.choices = choices;
+  }
+
+  return normalized;
 }
 
-// Načítanie hodnôt úlohy z formulára
-function readTaskFromForm() {
+// Načítanie hodnôt stanovišťa a úlohy z formulára
+function readStationAndTaskFromForm() {
   const type = taskTypeSelect.value;
   const question = taskQuestionInput.value.trim();
-  const options = type === 'choice' ? parseListInput(taskOptionsInput.value) : [];
-  const correctAnswers = parseListInput(taskCorrectAnswersInput.value);
-  const hint = taskHintInput.value.trim();
+  const answers = parseListInput(taskCorrectAnswersInput.value);
+  const choices = type === 'choice' ? parseListInput(taskOptionsInput.value) : undefined;
+
+  const hintText = taskHintInput.value.trim();
   const costVal = taskHintCostInput.value === '' ? NaN : Number(taskHintCostInput.value);
 
-  return {
+  const task = {
     type,
     question,
-    options,
-    correctAnswers,
-    hint,
-    hintCost: Number.isFinite(costVal) ? costVal : NaN
+    answers
   };
+  if (type === 'choice') {
+    task.choices = choices;
+  }
+
+  const hint = {
+    text: hintText,
+    cost: Number.isFinite(costVal) ? costVal : NaN
+  };
+
+  return { task, hint };
 }
 
-// Vyplnenie polí úlohy vo formulári pri úprave stanovišťa
-function fillTaskForm(taskObj = {}) {
-  const t = normalizeTask(taskObj);
+// Vyplnenie polí úlohy a nápovedy vo formulári pri úprave stanovišťa
+function fillTaskForm(stationObj = {}) {
+  const t = normalizeTask(stationObj.task || stationObj);
+  const h = normalizeHint(stationObj.hint, stationObj.task || {});
+
   taskTypeSelect.value = t.type;
   taskQuestionInput.value = t.question;
-  taskOptionsInput.value = t.options.join('\n');
-  taskCorrectAnswersInput.value = t.correctAnswers.join(', ');
-  taskHintInput.value = t.hint;
-  taskHintCostInput.value = Number.isFinite(t.hintCost) ? t.hintCost : 0;
+  taskOptionsInput.value = Array.isArray(t.choices) ? t.choices.join('\n') : '';
+  taskCorrectAnswersInput.value = t.answers.join(', ');
+  taskHintInput.value = h.text;
+  taskHintCostInput.value = Number.isFinite(h.cost) ? h.cost : 0;
   updateOptionsVisibility();
 }
 
@@ -134,7 +176,7 @@ function renderFloorOptions() {
   });
 }
 
-// Vykreslenie zoznamu stanovíšť
+// Vykreslenie zoznamu stanovišť
 function renderStations() {
   stationsHeading.textContent = `Stanovištia (${stations.length})`;
   stationsList.innerHTML = '';
@@ -145,7 +187,7 @@ function renderStations() {
   }
 
   stations.forEach((st, index) => {
-    const t = normalizeTask(st.task, st.hint);
+    const t = normalizeTask(st.task || {});
     const item = document.createElement('div');
     item.className = 'station-item';
 
@@ -209,9 +251,9 @@ function startEditStation(index) {
   stationYInput.value = st.y;
   stationPointsInput.value = st.points;
 
-  fillTaskForm(st.task || { hint: st.hint });
+  fillTaskForm(st);
 
-  stationFormTitle.textContent = `Upraviť stanovište (${st.name})`;
+  stationFormTitle.textContent = `Upraviť stanoviště (${st.name})`;
   btnSaveStation.textContent = 'Uložiť zmeny';
   btnCancelEdit.hidden = false;
   stationForm.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -230,10 +272,9 @@ function resetStationForm() {
   fillTaskForm({
     type: 'text',
     question: '',
-    options: [],
-    correctAnswers: [],
-    hint: '',
-    hintCost: 0
+    choices: [],
+    answers: [],
+    hint: { text: '', cost: 0 }
   });
   stationFormTitle.textContent = 'Stanovište';
   btnSaveStation.textContent = 'Pridať stanovište';
@@ -255,7 +296,7 @@ function deleteStation(index) {
 stationForm.addEventListener('submit', (event) => {
   event.preventDefault();
 
-  const taskData = readTaskFromForm();
+  const { task, hint } = readStationAndTaskFromForm();
 
   const updatedFields = {
     id: stationIdInput.value.trim(),
@@ -264,7 +305,8 @@ stationForm.addEventListener('submit', (event) => {
     x: Number(stationXInput.value),
     y: Number(stationYInput.value),
     points: Number(stationPointsInput.value),
-    task: taskData
+    task,
+    hint
   };
 
   if (editingIndex !== null) {
@@ -305,7 +347,8 @@ btnLoadSample.addEventListener('click', async () => {
 
     stations = (quest.stations || []).map(st => ({
       ...st,
-      task: normalizeTask(st.task, st.hint)
+      task: normalizeTask(st.task || {}),
+      hint: normalizeHint(st.hint, st.task || {})
     }));
 
     clearValidationErrors();
@@ -320,7 +363,7 @@ btnLoadSample.addEventListener('click', async () => {
   }
 });
 
-// Validácia všetkých stanovíšť pred exportom
+// Validácia všetkých stanovišť pred exportom
 function validateStationsBeforeExport(stationList) {
   const errors = [];
 
@@ -331,7 +374,8 @@ function validateStationsBeforeExport(stationList) {
 
   stationList.forEach((st, idx) => {
     const label = `Stanovište #${idx + 1} (${st.name || st.id || 'bez názvu'})`;
-    const task = normalizeTask(st.task, st.hint);
+    const task = normalizeTask(st.task || {});
+    const hint = normalizeHint(st.hint, st.task || {});
 
     if (!st.id || !String(st.id).trim()) {
       errors.push(`${label}: chýba ID stanovišťa.`);
@@ -345,25 +389,25 @@ function validateStationsBeforeExport(stationList) {
     if (!task.question) {
       errors.push(`${label}: chýba znenie otázky.`);
     }
-    if (!Array.isArray(task.correctAnswers) || task.correctAnswers.length === 0) {
+    if (!Array.isArray(task.answers) || task.answers.length === 0) {
       errors.push(`${label}: zadaj aspoň jednu správnu odpoveď.`);
     }
 
     if (task.type === 'choice') {
-      if (!Array.isArray(task.options) || task.options.length < 2) {
+      if (!Array.isArray(task.choices) || task.choices.length < 2) {
         errors.push(`${label}: pri type „výber“ (choice) zadaj aspoň 2 možnosti.`);
       } else {
-        const missingInOptions = task.correctAnswers.filter(ans => !task.options.includes(ans));
-        if (missingInOptions.length > 0) {
+        const missingInChoices = task.answers.filter(ans => !task.choices.includes(ans));
+        if (missingInChoices.length > 0) {
           errors.push(
-            `${label}: správna odpoveď (${missingInOptions.join(', ')}) musí byť jednou zo zadaných možností.`
+            `${label}: správna odpoveď (${missingInChoices.join(', ')}) musí byť jednou zo zadaných možností.`
           );
         }
       }
     }
 
     if (task.type === 'number') {
-      const invalidNumbers = task.correctAnswers.filter(
+      const invalidNumbers = task.answers.filter(
         ans => ans === '' || !Number.isFinite(Number(ans))
       );
       if (invalidNumbers.length > 0) {
@@ -373,7 +417,7 @@ function validateStationsBeforeExport(stationList) {
       }
     }
 
-    if (!Number.isFinite(task.hintCost) || task.hintCost < 0) {
+    if (!Number.isFinite(hint.cost) || hint.cost < 0) {
       errors.push(`${label}: cena nápovedy musí byť číslo 0 alebo viac.`);
     }
   });
@@ -404,7 +448,7 @@ function clearValidationErrors() {
   validationErrorsBox.hidden = true;
 }
 
-// Export do quest.json
+// Export do quest.json podľa FORMAT.md
 questForm.addEventListener('submit', (event) => {
   event.preventDefault();
 
@@ -418,15 +462,28 @@ questForm.addEventListener('submit', (event) => {
 
   const cleanFloors = floors.map(({ imageUrl, ...rest }) => rest);
 
-  const cleanStations = stations.map(({ isNew, ...st }) => {
-    const normalizedTask = normalizeTask(st.task, st.hint);
-    return {
-      ...st,
+  const cleanStations = stations.map(({ isNew, options, correctAnswers, hintCost, ...st }) => {
+    const normalizedTask = normalizeTask(st.task || {});
+    const normalizedHint = normalizeHint(st.hint, st.task || {});
+
+    const stationOut = {
+      id: String(st.id).trim(),
+      name: String(st.name).trim(),
+      floor: st.floor,
       x: Number(st.x),
       y: Number(st.y),
       points: Number(st.points),
       task: normalizedTask
     };
+
+    if (normalizedHint.text) {
+      stationOut.hint = {
+        text: normalizedHint.text,
+        cost: Number.isFinite(normalizedHint.cost) ? normalizedHint.cost : 0
+      };
+    }
+
+    return stationOut;
   });
 
   const questData = {
