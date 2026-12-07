@@ -7,6 +7,43 @@
   <link rel="stylesheet" href="https://gagls-qr-quest.github.io/shared/v1/style.css">
   <link rel="stylesheet" href="style.css">
   <link rel="icon" href="data:,">
+  <style>
+    .code-row {
+      display: flex;
+      gap: 8px;
+      align-items: stretch;
+    }
+    .code-row .qrq-input {
+      flex: 1;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      font-weight: 600;
+    }
+    .station-qr-box {
+      margin-top: 16px;
+      padding: 12px;
+      border: 1px solid rgba(24, 59, 86, 0.18);
+      border-radius: 10px;
+      background: #f8fafc;
+      text-align: center;
+    }
+    .station-qr-preview {
+      display: grid;
+      place-items: center;
+      min-height: 180px;
+      margin: 8px 0;
+    }
+    .station-qr-preview svg,
+    .station-qr-preview canvas {
+      width: 170px;
+      height: 170px;
+    }
+    .station-qr-url {
+      display: block;
+      font-size: 0.8rem;
+      word-break: break-all;
+    }
+  </style>
 </head>
 <body>
   <header class="qrq-header">
@@ -56,6 +93,12 @@
             <label class="qrq-label" for="station-name">Názov</label>
             <input type="text" id="station-name" class="qrq-input" placeholder="napr. Testovacia miestnosť" required>
           </div>
+        </div>
+
+        <label class="qrq-label" for="station-code">6-znakový kód stanovišťa (bez 0/O, 1/I)</label>
+        <div class="code-row">
+          <input type="text" id="station-code" class="qrq-input" maxlength="6" placeholder="napr. G6A9WP" required>
+          <button type="button" id="btn-generate-code" class="qrq-btn qrq-btn--ghost">Generovať kód</button>
         </div>
 
         <label class="qrq-label" for="station-floor">Poschodie</label>
@@ -111,9 +154,17 @@
           </div>
         </div>
 
+        <div id="station-form-errors" class="validation-errors" role="alert" hidden></div>
+
         <div class="editor-actions">
           <button type="submit" id="btn-save-station" class="qrq-btn">Pridať stanovište</button>
           <button type="button" id="btn-cancel-edit" class="qrq-btn qrq-btn--ghost" hidden>Zrušiť</button>
+        </div>
+
+        <div id="station-qr-box" class="station-qr-box" hidden>
+          <strong>QR kód stanovišťa</strong>
+          <div id="station-qr-preview" class="station-qr-preview"></div>
+          <a id="station-qr-url" class="station-qr-url" href="#" target="_blank" rel="noopener"></a>
         </div>
       </form>
     </section>
@@ -131,6 +182,7 @@
     Modul <strong>Editor</strong> · Alex <a href="https://github.com/gagls-qr-quest/editor">zdrojový kód</a>
   </footer>
 
+  <script src="https://cdn.jsdelivr.net/npm/qr-code-styling@1.9.2/lib/qr-code-styling.js"></script>
   <script type="module" src="app.js"></script>
 </body>
 </html>

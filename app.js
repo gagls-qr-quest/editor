@@ -1,4 +1,9 @@
-import { loadQuest } from 'https://gagls-qr-quest.github.io/shared/v1/qrq.js';
+import { loadQuest, stationUrl } from 'https://gagls-qr-quest.github.io/shared/v1/qrq.js';
+
+// Abeceda bez zameniteľných znakov 0/O a 1/I (6-znakový kód)
+const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+const CODE_LENGTH = 6;
+const CODE_REGEX = /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$/;
 
 // Predvolené poschodia a stav editora
 let floors = [
@@ -10,6 +15,7 @@ let editingIndex = null;
 
 // Odkazy na prvky v DOM
 const questForm = document.getElementById('quest-form');
+const questIdInput = document.getElementById('quest-id');
 const btnLoadSample = document.getElementById('btn-load-sample');
 const validationErrorsBox = document.getElementById('validation-errors');
 
@@ -17,10 +23,13 @@ const stationForm = document.getElementById('station-form');
 const stationFormTitle = document.getElementById('station-form-title');
 const stationIdInput = document.getElementById('station-id');
 const stationNameInput = document.getElementById('station-name');
+const stationCodeInput = document.getElementById('station-code');
+const btnGenerateCode = document.getElementById('btn-generate-code');
 const stationFloorSelect = document.getElementById('station-floor');
 const stationXInput = document.getElementById('station-x');
 const stationYInput = document.getElementById('station-y');
 const stationPointsInput = document.getElementById('station-points');
+const stationFormErrorsBox = document.getElementById('station-form-errors');
 
 // Prvky pre editor úlohy stanovišťa
 const taskTypeSelect = document.getElementById('task-type');
@@ -34,6 +43,11 @@ const taskHintCostInput = document.getElementById('task-hint-cost');
 const btnSaveStation = document.getElementById('btn-save-station');
 const btnCancelEdit = document.getElementById('btn-cancel-edit');
 
+// QR náhľad pri stanovišti
+const stationQrBox = document.getElementById('station-qr-box');
+const stationQrPreview = document.getElementById('station-qr-preview');
+const stationQrUrl = document.getElementById('station-qr-url');
+
 const stationsHeading = document.getElementById('stations-heading');
 const stationsList = document.getElementById('stations-list');
 
@@ -41,6 +55,99 @@ const stationsList = document.getElementById('stations-list');
 function getFloorName(floorId) {
   const found = floors.find(f => f.id === floorId);
   return found ? found.name : floorId;
+}
+
+// Normalizácia 6-znakového kódu
+function normalizeCode(rawCode) {
+  return String(rawCode ?? '').trim().toUpperCase();
+}
+
+// Kontrola, či už rovnaký kód existuje v zozname stanovíšť (okrem práve upravovaného)
+function isDuplicateCode(code, excludeIndex = null) {
+  const normalized = normalizeCode(code);
+  if (!normalized) return false;
+
+  return stations.some((st, idx) => {
+    if (excludeIndex !== null && idx === excludeIndex) return false;
+    return normalizeCode(st.code) === normalized;
+  });
+}
+
+// Generátor náhodného 6-znakového kódu bez 0/O a 1/I s kontrolou duplicít
+function generateUniqueCode(excludeIndex = null) {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    let candidate = '';
+    if (window.crypto && window.crypto.getRandomValues) {
+      const bytes = new Uint8Array(CODE_LENGTH);
+      window.crypto.getRandomValues(bytes);
+      for (let i = 0; i < CODE_LENGTH; i++) {
+        candidate += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
+      }
+    } else {
+      for (let i = 0; i < CODE_LENGTH; i++) {
+        const idx = Math.floor(Math.random() * CODE_ALPHABET.length);
+        candidate += CODE_ALPHABET[idx];
+      }
+    }
+
+    if (!isDuplicateCode(candidate, excludeIndex)) {
+      return candidate;
+    }
+  }
+  throw new Error('Nepodarilo sa vygenerovať jedinečný kód.');
+}
+
+// Vykreslenie QR kódu pre aktuálny kód stanovišťa cez stationUrl()
+function renderStationQrPreview() {
+  const code = normalizeCode(stationCodeInput.value);
+  stationQrPreview.innerHTML = '';
+
+  if (!CODE_REGEX.test(code)) {
+    stationQrBox.hidden = true;
+    stationQrUrl.textContent = '';
+    stationQrUrl.removeAttribute('href');
+    return;
+  }
+
+  const qId = questIdInput.value.trim() || 'ukazka';
+  const url = stationUrl(qId, code);
+
+  stationQrBox.hidden = false;
+  stationQrUrl.href = url;
+  stationQrUrl.textContent = url;
+
+  if (typeof window.QRCodeStyling === 'function') {
+    new window.QRCodeStyling({
+      width: 170,
+      height: 170,
+      type: 'svg',
+      data: url,
+      margin: 0,
+      qrOptions: { errorCorrectionLevel: 'M' },
+      dotsOptions: { color: '#183b56', type: 'rounded' },
+      cornersSquareOptions: { color: '#183b56', type: 'extra-rounded' },
+      cornersDotOptions: { color: '#2e82aa' },
+      backgroundOptions: { color: '#ffffff' }
+    }).append(stationQrPreview);
+  }
+}
+
+// Zobrazenie chýb pri formulári stanovišťa
+function showStationFormErrors(errors) {
+  stationFormErrorsBox.innerHTML = '';
+  const list = document.createElement('ul');
+  errors.forEach(msg => {
+    const li = document.createElement('li');
+    li.textContent = msg;
+    list.appendChild(li);
+  });
+  stationFormErrorsBox.appendChild(list);
+  stationFormErrorsBox.hidden = false;
+}
+
+function clearStationFormErrors() {
+  stationFormErrorsBox.innerHTML = '';
+  stationFormErrorsBox.hidden = true;
 }
 
 // Zobrazenie / skrytie poľa pre možnosti pri type "choice"
@@ -188,6 +295,7 @@ function renderStations() {
 
   stations.forEach((st, index) => {
     const t = normalizeTask(st.task || {});
+    const stCode = normalizeCode(st.code);
     const item = document.createElement('div');
     item.className = 'station-item';
 
@@ -199,6 +307,13 @@ function renderStations() {
     const strong = document.createElement('strong');
     strong.textContent = `${index + 1} · ${st.name}`;
     titleLine.append(strong);
+
+    if (stCode) {
+      const codeBadge = document.createElement('span');
+      codeBadge.className = 'station-badge';
+      codeBadge.textContent = `kód ${stCode}`;
+      titleLine.append(' ', codeBadge);
+    }
 
     if (st.isNew) {
       const badge = document.createElement('span');
@@ -244,16 +359,19 @@ function startEditStation(index) {
   const st = stations[index];
   editingIndex = index;
 
-  stationIdInput.value = st.id;
-  stationNameInput.value = st.name;
+  stationIdInput.value = st.id || '';
+  stationNameInput.value = st.name || '';
+  stationCodeInput.value = normalizeCode(st.code);
   stationFloorSelect.value = st.floor;
   stationXInput.value = st.x;
   stationYInput.value = st.y;
   stationPointsInput.value = st.points;
 
   fillTaskForm(st);
+  clearStationFormErrors();
+  renderStationQrPreview();
 
-  stationFormTitle.textContent = `Upraviť stanoviště (${st.name})`;
+  stationFormTitle.textContent = `Upraviť stanovište (${st.name})`;
   btnSaveStation.textContent = 'Uložiť zmeny';
   btnCancelEdit.hidden = false;
   stationForm.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -269,6 +387,7 @@ function resetStationForm() {
   if (floors.length > 0) {
     stationFloorSelect.value = floors[0].id;
   }
+  stationCodeInput.value = generateUniqueCode(null);
   fillTaskForm({
     type: 'text',
     question: '',
@@ -276,6 +395,8 @@ function resetStationForm() {
     answers: [],
     hint: { text: '', cost: 0 }
   });
+  clearStationFormErrors();
+  renderStationQrPreview();
   stationFormTitle.textContent = 'Stanovište';
   btnSaveStation.textContent = 'Pridať stanovište';
   btnCancelEdit.hidden = true;
@@ -292,15 +413,46 @@ function deleteStation(index) {
   renderStations();
 }
 
+// Tlačidlo Generovať kód
+btnGenerateCode.addEventListener('click', () => {
+  stationCodeInput.value = generateUniqueCode(editingIndex);
+  clearStationFormErrors();
+  renderStationQrPreview();
+});
+
+// Okamžitá aktualizácia QR náhľadu pri zmene kódu alebo ID questu
+stationCodeInput.addEventListener('input', () => {
+  stationCodeInput.value = normalizeCode(stationCodeInput.value);
+  renderStationQrPreview();
+});
+
+questIdInput.addEventListener('input', renderStationQrPreview);
+
 // Odoslanie formulára pre pridanie / uloženie stanovišťa
 stationForm.addEventListener('submit', (event) => {
   event.preventDefault();
 
+  const code = normalizeCode(stationCodeInput.value);
+  const errors = [];
+
+  if (!CODE_REGEX.test(code)) {
+    errors.push('Kód musí mať presne 6 znakov z povolených znakov bez 0/O a 1/I.');
+  } else if (isDuplicateCode(code, editingIndex)) {
+    errors.push(`Kód „${code}“ už používa iné stanovište. Zadaj alebo vygeneruj iný kód.`);
+  }
+
+  if (errors.length > 0) {
+    showStationFormErrors(errors);
+    return;
+  }
+
+  clearStationFormErrors();
   const { task, hint } = readStationAndTaskFromForm();
 
   const updatedFields = {
     id: stationIdInput.value.trim(),
     name: stationNameInput.value.trim(),
+    code,
     floor: stationFloorSelect.value,
     x: Number(stationXInput.value),
     y: Number(stationYInput.value),
@@ -335,7 +487,7 @@ btnLoadSample.addEventListener('click', async () => {
 
     const quest = await loadQuest('ukazka');
 
-    document.getElementById('quest-id').value = quest.id || 'ukazka';
+    questIdInput.value = quest.id || 'ukazka';
     document.getElementById('quest-title').value = quest.title || '';
     document.getElementById('quest-intro').value = quest.intro || '';
     document.getElementById('quest-mode').value = quest.mode || 'free';
@@ -347,6 +499,7 @@ btnLoadSample.addEventListener('click', async () => {
 
     stations = (quest.stations || []).map(st => ({
       ...st,
+      code: normalizeCode(st.code),
       task: normalizeTask(st.task || {}),
       hint: normalizeHint(st.hint, st.task || {})
     }));
@@ -372,8 +525,11 @@ function validateStationsBeforeExport(stationList) {
     return errors;
   }
 
+  const seenCodes = new Set();
+
   stationList.forEach((st, idx) => {
     const label = `Stanovište #${idx + 1} (${st.name || st.id || 'bez názvu'})`;
+    const code = normalizeCode(st.code);
     const task = normalizeTask(st.task || {});
     const hint = normalizeHint(st.hint, st.task || {});
 
@@ -383,6 +539,14 @@ function validateStationsBeforeExport(stationList) {
     if (!st.name || !String(st.name).trim()) {
       errors.push(`${label}: chýba názov stanovišťa.`);
     }
+    if (!CODE_REGEX.test(code)) {
+      errors.push(`${label}: neplatný 6-znakový kód („${code || 'prázdny'}“), nesmie obsahovať 0/O ani 1/I.`);
+    } else if (seenCodes.has(code)) {
+      errors.push(`${label}: duplicitný kód „${code}“. Každé stanovište musí mať jedinečný kód.`);
+    } else {
+      seenCodes.add(code);
+    }
+
     if (!['text', 'choice', 'number'].includes(task.type)) {
       errors.push(`${label}: neplatný typ úlohy (povolené: text, choice, number).`);
     }
@@ -460,57 +624,4 @@ questForm.addEventListener('submit', (event) => {
 
   clearValidationErrors();
 
-  const cleanFloors = floors.map(({ imageUrl, ...rest }) => rest);
-
-  const cleanStations = stations.map(({ isNew, options, correctAnswers, hintCost, ...st }) => {
-    const normalizedTask = normalizeTask(st.task || {});
-    const normalizedHint = normalizeHint(st.hint, st.task || {});
-
-    const stationOut = {
-      id: String(st.id).trim(),
-      name: String(st.name).trim(),
-      floor: st.floor,
-      x: Number(st.x),
-      y: Number(st.y),
-      points: Number(st.points),
-      task: normalizedTask
-    };
-
-    if (normalizedHint.text) {
-      stationOut.hint = {
-        text: normalizedHint.text,
-        cost: Number.isFinite(normalizedHint.cost) ? normalizedHint.cost : 0
-      };
-    }
-
-    return stationOut;
-  });
-
-  const questData = {
-    format: 'qrq-1',
-    id: document.getElementById('quest-id').value.trim(),
-    title: document.getElementById('quest-title').value.trim(),
-    intro: document.getElementById('quest-intro').value.trim(),
-    mode: document.getElementById('quest-mode').value,
-    floors: cleanFloors,
-    stations: cleanStations
-  };
-
-  const jsonString = JSON.stringify(questData, null, 2);
-  const blob = new Blob([jsonString], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = 'quest.json';
-  document.body.appendChild(link);
-  link.click();
-
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
-});
-
-// Počiatočná inicializácia
-renderFloorOptions();
-updateOptionsVisibility();
-renderStations();
+  const cleanFloors = floors.map(({ imageUrl, ...
