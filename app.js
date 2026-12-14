@@ -624,4 +624,58 @@ questForm.addEventListener('submit', (event) => {
 
   clearValidationErrors();
 
-  const cleanFloors = floors.map(({ imageUrl, ...
+  const cleanFloors = floors.map(({ imageUrl, ...rest }) => rest);
+
+  const cleanStations = stations.map(({ isNew, options, correctAnswers, hintCost, ...st }) => {
+    const normalizedTask = normalizeTask(st.task || {});
+    const normalizedHint = normalizeHint(st.hint, st.task || {});
+
+    const stationOut = {
+      id: String(st.id).trim(),
+      code: normalizeCode(st.code),
+      name: String(st.name).trim(),
+      floor: st.floor,
+      x: Number(st.x),
+      y: Number(st.y),
+      points: Number(st.points),
+      task: normalizedTask
+    };
+
+    if (normalizedHint.text) {
+      stationOut.hint = {
+        text: normalizedHint.text,
+        cost: Number.isFinite(normalizedHint.cost) ? normalizedHint.cost : 0
+      };
+    }
+
+    return stationOut;
+  });
+
+  const questData = {
+    format: 'qrq-1',
+    id: document.getElementById('quest-id').value.trim(),
+    title: document.getElementById('quest-title').value.trim(),
+    intro: document.getElementById('quest-intro').value.trim(),
+    mode: document.getElementById('quest-mode').value,
+    floors: cleanFloors,
+    stations: cleanStations
+  };
+
+  const jsonString = JSON.stringify(questData, null, 2);
+  const blob = new Blob([jsonString], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'quest.json';
+  document.body.appendChild(link);
+  link.click();
+
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+});
+
+// Počiatočná inicializácia
+renderFloorOptions();
+updateOptionsVisibility();
+renderStations();
