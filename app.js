@@ -1,4 +1,4 @@
-import { loadQuest, stationUrl } from 'https://gagls-qr-quest.github.io/shared/v1/qrq.js';
+import { loadQuest, stationUrl, KEYS } from 'https://gagls-qr-quest.github.io/shared/v1/qrq.js';
 
 // Abeceda bez zameniteľných znakov 0/O a 1/I (6-znakový kód)
 const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -12,11 +12,16 @@ let floors = [
 ];
 let stations = [];
 let editingIndex = null;
+let isHydrating = false;
 
 // Odkazy na prvky v DOM
 const questForm = document.getElementById('quest-form');
 const questIdInput = document.getElementById('quest-id');
+const questTitleInput = document.getElementById('quest-title');
+const questIntroInput = document.getElementById('quest-intro');
+const questModeSelect = document.getElementById('quest-mode');
 const btnLoadSample = document.getElementById('btn-load-sample');
+const importFileInput = document.getElementById('import-file');
 const validationErrorsBox = document.getElementById('validation-errors');
 
 const stationForm = document.getElementById('station-form');
@@ -283,6 +288,82 @@ function renderFloorOptions() {
   });
 }
 
+// Zostavenie objektu questu podľa FORMAT.md
+function zostavQuest() {
+  const cleanFloors = floors.map(({ imageUrl, ...rest }) => rest);
+
+  const cleanStations = stations.map(({ isNew, options, correctAnswers, hintCost, ...st }) => {
+    const normalizedTask = normalizeTask(st.task || {});
+    const normalizedHint = normalizeHint(st.hint, st.task || {});
+
+    const stationOut = {
+      id: String(st.id || '').trim(),
+      code: normalizeCode(st.code),
+      name: String(st.name || '').trim(),
+      floor: st.floor,
+      x: Number(st.x),
+      y: Number(st.y),
+      points: Number(st.points),
+      task: normalizedTask
+    };
+
+    if (normalizedHint.text) {
+      stationOut.hint = {
+        text: normalizedHint.text,
+        cost: Number.isFinite(normalizedHint.cost) ? normalizedHint.cost : 0
+      };
+    }
+
+    return stationOut;
+  });
+
+  return {
+    format: 'qrq-1',
+    id: questIdInput.value.trim(),
+    title: questTitleInput.value.trim(),
+    intro: questIntroInput.value.trim(),
+    mode: questModeSelect.value,
+    floors: cleanFloors,
+    stations: cleanStations
+  };
+}
+
+// Automatické uloženie rozpracovaného questu do localStorage
+function ulozDraft() {
+  if (isHydrating) return;
+  localStorage.setItem(KEYS.draft, JSON.stringify(zostavQuest()));
+}
+
+// Naplnenie editora z objektu questu (ukážka, import alebo draft)
+function naplnEditor(quest) {
+  isHydrating = true;
+  try {
+    questIdInput.value = quest.id || 'ukazka';
+    questTitleInput.value = quest.title || '';
+    questIntroInput.value = quest.intro || '';
+    questModeSelect.value = quest.mode || 'free';
+
+    if (Array.isArray(quest.floors) && quest.floors.length > 0) {
+      floors = quest.floors;
+      renderFloorOptions();
+    }
+
+    stations = (quest.stations || []).map(st => ({
+      ...st,
+      code: normalizeCode(st.code),
+      task: normalizeTask(st.task || {}),
+      hint: normalizeHint(st.hint, st.task || {})
+    }));
+
+    clearValidationErrors();
+    resetStationForm();
+    renderStations();
+  } finally {
+    isHydrating = false;
+  }
+  ulozDraft();
+}
+
 // Vykreslenie zoznamu stanovišť
 function renderStations() {
   stationsHeading.textContent = `Stanovištia (${stations.length})`;
@@ -290,6 +371,7 @@ function renderStations() {
 
   if (stations.length === 0) {
     stationsList.innerHTML = '<p class="stations-empty">Zatiaľ nie sú pridané žiadne stanovištia.</p>';
+    ulozDraft();
     return;
   }
 
@@ -352,6 +434,8 @@ function renderStations() {
     item.appendChild(actions);
     stationsList.appendChild(item);
   });
+
+  ulozDraft();
 }
 
 // Začatie úpravy stanovišťa
@@ -426,7 +510,13 @@ stationCodeInput.addEventListener('input', () => {
   renderStationQrPreview();
 });
 
-questIdInput.addEventListener('input', renderStationQrPreview);
+questIdInput.addEventListener('input', () => {
+  renderStationQrPreview();
+  ulozDraft();
+});
+questTitleInput.addEventListener('input', ulozDraft);
+questIntroInput.addEventListener('input', ulozDraft);
+questModeSelect.addEventListener('change', ulozDraft);
 
 // Odoslanie formulára pre pridanie / uloženie stanovišťa
 stationForm.addEventListener('submit', (event) => {
@@ -486,27 +576,7 @@ btnLoadSample.addEventListener('click', async () => {
     btnLoadSample.textContent = 'Načítavam...';
 
     const quest = await loadQuest('ukazka');
-
-    questIdInput.value = quest.id || 'ukazka';
-    document.getElementById('quest-title').value = quest.title || '';
-    document.getElementById('quest-intro').value = quest.intro || '';
-    document.getElementById('quest-mode').value = quest.mode || 'free';
-
-    if (Array.isArray(quest.floors) && quest.floors.length > 0) {
-      floors = quest.floors;
-      renderFloorOptions();
-    }
-
-    stations = (quest.stations || []).map(st => ({
-      ...st,
-      code: normalizeCode(st.code),
-      task: normalizeTask(st.task || {}),
-      hint: normalizeHint(st.hint, st.task || {})
-    }));
-
-    clearValidationErrors();
-    resetStationForm();
-    renderStations();
+    naplnEditor(quest);
   } catch (err) {
     console.error('Chyba pri načítaní ukážky:', err);
     alert('Nepodarilo sa načítať ukážkový quest. Skontroluj konzolu (F12).');
@@ -514,6 +584,23 @@ btnLoadSample.addEventListener('click', async () => {
     btnLoadSample.disabled = false;
     btnLoadSample.textContent = 'Načítať ukážku';
   }
+});
+
+// Import quest.json zo súboru
+importFileInput.addEventListener('change', async (e) => {
+  const subor = e.target.files[0];
+  if (!subor) return;
+  try {
+    const quest = JSON.parse(await subor.text());
+    if (quest.format !== 'qrq-1' || !Array.isArray(quest.stations)) {
+      throw new Error('Toto nie je quest.json vo formáte qrq-1.');
+    }
+    naplnEditor(quest);
+    clearValidationErrors();
+  } catch (chyba) {
+    showValidationErrors(['Import zlyhal: ' + chyba.message]);
+  }
+  e.target.value = ''; // aby sa dal ten istý súbor nahrať znova
 });
 
 // Validácia všetkých stanovišť pred exportom
@@ -624,43 +711,7 @@ questForm.addEventListener('submit', (event) => {
 
   clearValidationErrors();
 
-  const cleanFloors = floors.map(({ imageUrl, ...rest }) => rest);
-
-  const cleanStations = stations.map(({ isNew, options, correctAnswers, hintCost, ...st }) => {
-    const normalizedTask = normalizeTask(st.task || {});
-    const normalizedHint = normalizeHint(st.hint, st.task || {});
-
-    const stationOut = {
-      id: String(st.id).trim(),
-      code: normalizeCode(st.code),
-      name: String(st.name).trim(),
-      floor: st.floor,
-      x: Number(st.x),
-      y: Number(st.y),
-      points: Number(st.points),
-      task: normalizedTask
-    };
-
-    if (normalizedHint.text) {
-      stationOut.hint = {
-        text: normalizedHint.text,
-        cost: Number.isFinite(normalizedHint.cost) ? normalizedHint.cost : 0
-      };
-    }
-
-    return stationOut;
-  });
-
-  const questData = {
-    format: 'qrq-1',
-    id: document.getElementById('quest-id').value.trim(),
-    title: document.getElementById('quest-title').value.trim(),
-    intro: document.getElementById('quest-intro').value.trim(),
-    mode: document.getElementById('quest-mode').value,
-    floors: cleanFloors,
-    stations: cleanStations
-  };
-
+  const questData = zostavQuest();
   const jsonString = JSON.stringify(questData, null, 2);
   const blob = new Blob([jsonString], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
@@ -675,7 +726,22 @@ questForm.addEventListener('submit', (event) => {
   URL.revokeObjectURL(url);
 });
 
-// Počiatočná inicializácia
+// Počiatočná inicializácia + obnova draftu z localStorage
 renderFloorOptions();
 updateOptionsVisibility();
-renderStations();
+resetStationForm();
+
+const ulozeny = localStorage.getItem(KEYS.draft);
+let restoredDraft = false;
+if (ulozeny) {
+  try {
+    naplnEditor(JSON.parse(ulozeny));
+    restoredDraft = true;
+  } catch {
+    localStorage.removeItem(KEYS.draft);
+  }
+}
+
+if (!restoredDraft) {
+  renderStations();
+}
