@@ -1,5 +1,7 @@
 import { loadQuest, stationUrl, KEYS } from 'https://gagls-qr-quest.github.io/shared/v1/qrq.js';
 
+const DRAFT_KEY = (KEYS && KEYS.draft) ? KEYS.draft : 'qrq:v1:draft';
+
 // Abeceda bez zameniteľných znakov 0/O a 1/I (6-znakový kód)
 const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const CODE_LENGTH = 6;
@@ -331,7 +333,7 @@ function zostavQuest() {
 // Automatické uloženie rozpracovaného questu do localStorage
 function ulozDraft() {
   if (isHydrating) return;
-  localStorage.setItem(KEYS.draft, JSON.stringify(zostavQuest()));
+  localStorage.setItem(DRAFT_KEY, JSON.stringify(zostavQuest()));
 }
 
 // Naplnenie editora z objektu questu (ukážka, import alebo draft)
@@ -731,14 +733,14 @@ renderFloorOptions();
 updateOptionsVisibility();
 resetStationForm();
 
-const ulozeny = localStorage.getItem(KEYS.draft);
+const ulozeny = localStorage.getItem(DRAFT_KEY);
 let restoredDraft = false;
 if (ulozeny) {
   try {
     naplnEditor(JSON.parse(ulozeny));
     restoredDraft = true;
   } catch {
-    localStorage.removeItem(KEYS.draft);
+    localStorage.removeItem(DRAFT_KEY);
   }
 }
 
