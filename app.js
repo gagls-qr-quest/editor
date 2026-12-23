@@ -1,6 +1,7 @@
 import { loadQuest, stationUrl, KEYS } from 'https://gagls-qr-quest.github.io/shared/v1/qrq.js';
 
 const DRAFT_KEY = (KEYS && KEYS.draft) ? KEYS.draft : 'qrq:v1:draft';
+const GAME_URL = 'https://gagls-qr-quest.github.io/hra/';
 
 // Abeceda bez zameniteľných znakov 0/O a 1/I (6-znakový kód)
 const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -67,6 +68,16 @@ function getFloorName(floorId) {
 // Normalizácia 6-znakového kódu
 function normalizeCode(rawCode) {
   return String(rawCode ?? '').trim().toUpperCase();
+}
+
+// URL pre otestovanie draftu na konkrétnom stanovišti
+function buildDraftTestUrl(code) {
+  const url = new URL(GAME_URL);
+  url.searchParams.set('q', 'draft');
+  if (code) {
+    url.searchParams.set('s', normalizeCode(code));
+  }
+  return url.toString();
 }
 
 // Kontrola, či už rovnaký kód existuje v zozname stanovíšť (okrem práve upravovaného)
@@ -417,6 +428,21 @@ function renderStations() {
     const actions = document.createElement('div');
     actions.className = 'station-item-actions';
 
+    const testBtn = document.createElement('button');
+    testBtn.type = 'button';
+    testBtn.className = 'qrq-btn qrq-btn--ghost qrq-btn--sm';
+    testBtn.textContent = 'Otestuj';
+    testBtn.addEventListener('click', () => {
+      if (!CODE_REGEX.test(stCode)) {
+        showValidationErrors([
+          `Stanovište „${st.name || st.id || index + 1}“: nemá platný 6-znakový kód na otestovanie.`
+        ]);
+        return;
+      }
+      ulozDraft();
+      window.open(buildDraftTestUrl(stCode), '_blank', 'noopener');
+    });
+
     const editBtn = document.createElement('button');
     editBtn.type = 'button';
     editBtn.className = 'qrq-btn qrq-btn--ghost qrq-btn--sm';
@@ -429,8 +455,7 @@ function renderStations() {
     deleteBtn.textContent = 'Zmazať';
     deleteBtn.addEventListener('click', () => deleteStation(index));
 
-    actions.appendChild(editBtn);
-    actions.appendChild(deleteBtn);
+    actions.append(testBtn, editBtn, deleteBtn);
 
     item.appendChild(info);
     item.appendChild(actions);
@@ -605,9 +630,19 @@ importFileInput.addEventListener('change', async (e) => {
   e.target.value = ''; // aby sa dal ten istý súbor nahrať znova
 });
 
-// Validácia všetkých stanovišť pred exportom
-function validateStationsBeforeExport(stationList) {
+// Validácia celého questu a všetkých stanovišť pred exportom
+function validateQuestBeforeExport(questData, stationList) {
   const errors = [];
+
+  if (!questData.id) {
+    errors.push('Quest: chýba ID questu.');
+  }
+  if (!questData.title) {
+    errors.push('Quest: chýba názov questu.');
+  }
+  if (!Array.isArray(questData.floors) || questData.floors.length === 0) {
+    errors.push('Quest: chýba aspoň jedno poschodie.');
+  }
 
   if (!Array.isArray(stationList) || stationList.length === 0) {
     errors.push('Pridaj aspoň jedno stanovište pred exportom.');
@@ -617,7 +652,8 @@ function validateStationsBeforeExport(stationList) {
   const seenCodes = new Set();
 
   stationList.forEach((st, idx) => {
-    const label = `Stanovište #${idx + 1} (${st.name || st.id || 'bez názvu'})`;
+    const stationName = st.name ? String(st.name).trim() : 'bez názvu';
+    const label = `Stanovište #${idx + 1} – ${stationName}`;
     const code = normalizeCode(st.code);
     const task = normalizeTask(st.task || {});
     const hint = normalizeHint(st.hint, st.task || {});
@@ -705,7 +741,8 @@ function clearValidationErrors() {
 questForm.addEventListener('submit', (event) => {
   event.preventDefault();
 
-  const errors = validateStationsBeforeExport(stations);
+  const questData = zostavQuest();
+  const errors = validateQuestBeforeExport(questData, stations);
   if (errors.length > 0) {
     showValidationErrors(errors);
     return;
@@ -713,7 +750,6 @@ questForm.addEventListener('submit', (event) => {
 
   clearValidationErrors();
 
-  const questData = zostavQuest();
   const jsonString = JSON.stringify(questData, null, 2);
   const blob = new Blob([jsonString], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
